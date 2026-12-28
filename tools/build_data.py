@@ -23,6 +23,9 @@ SOURCES = [  # (檔名, 代碼, 科目, 種類)
     ('09_02 每週猜題.md', '09B', None, 'selftest'),
 ]
 TERMS = '00 理論、名詞與實驗總表.md'
+MOCKS = [('07_02 輔仁 模擬卷 社會文化專題（A、B卷）.md', '社會文化專題', 'FJS'),
+         ('07_02 輔仁 模擬卷 助人工作專題（A、B卷）.md', '助人工作專題', 'FJH')]
+MOCK_ANS = '07_02 輔仁 模擬卷 擬答要點與評分規準.md'
 CARDS = [('01_背誦卡（概念、公式、解題模板）.md', '普通心理學'),
          ('02_背誦卡（概念、公式、解題模板）.md', '輔導原理與諮商理論'),
          ('03_背誦卡（概念、公式、解題模板）.md', '統計'),
@@ -299,10 +302,64 @@ def parse_selftest(lines, code, names):
         m = re.match(r'^\*\*(\d+)\.\s*(.*?)\*\*\s*$', l)
         if m:
             flush(); idx += 1
-            cur = {'i': idx, 'q': m.group(2), 'body': []}; continue
+            cur = {'i': int(m.group(1)), 'q': m.group(2), 'body': []}; continue
         if cur is not None:
             cur['body'].append(l)
     flush()
+    return out
+
+
+def parse_mocks(files):
+    """輔仁模擬卷：每卷 4 題申論，擬答在「擬答要點與評分規準」。"""
+    if MOCK_ANS not in files:
+        return []
+    ans, part, key, buf = {}, '', None, []
+    def fl():
+        if key:
+            ans[key] = clean('\n'.join(buf))
+    for l in open(files[MOCK_ANS], encoding='utf-8').read().split('\n'):
+        if l.startswith('# '):
+            fl(); key = None; buf = []
+            part = '社會文化專題' if '社會文化' in l else '助人工作專題' if '助人工作' in l else ''
+            continue
+        m = re.match(r'^## ([AB]\d) ', l)
+        if m:
+            fl(); key = (part, m.group(1)); buf = []; continue
+        if l.startswith('## '):
+            fl(); key = None; buf = []; continue
+        if key:
+            buf.append(l)
+    fl()
+    out = []
+    for fname, paper, code in MOCKS:
+        if fname not in files:
+            continue
+        roll, num, cur = '', 0, None
+        def push():
+            if cur:
+                k = (paper, cur['id'])
+                text = clean('\n'.join(cur['lines']))
+                notes = [n.strip() for n in WIKI.findall(ans.get(k, ''))][:4]
+                out.append({'id': f"{code}-{cur['id']}", 'src': code, 'subject': '輔仁 ' + paper, 'kind': 'practice',
+                            'target': False, 'school': '輔仁', 'years': [], 'tag': f"輔仁模擬卷 {cur['id']}",
+                            'sec': f"{paper} {cur['id'][0]} 卷", 'chapter': '輔仁 ' + paper, 'qtype': 'essay',
+                            'text': f"【輔仁模擬卷 {cur['id']}】{cur['title']}\n{text}", 'options': [], 'answer': '',
+                            'uncertain': False, 'official': False, 'expl': '', 'points': ans.get(k, ''),
+                            'notes': notes, 'star': '★'})
+        for l in open(files[fname], encoding='utf-8').read().split('\n'):
+            if l.startswith('## '):
+                push(); cur = None
+                mm = re.match(r'^## ([AB]) 卷', l)
+                roll = mm.group(1) if mm else ''; num = 0; continue
+            mm = re.match(r'^### [一二三四五六]、(.*)$', l)
+            if mm and roll:
+                push(); num += 1
+                cur = {'id': f'{roll}{num}', 'title': mm.group(1).strip(), 'lines': []}; continue
+            if l.startswith('### ') or l.strip() == '---':
+                push(); cur = None; continue
+            if cur is not None:
+                cur['lines'].append(l)
+        push()
     return out
 
 
@@ -396,6 +453,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('roots', nargs='+')
     ap.add_argument('-o', '--out', required=True)
+    ap.add_argument('--since', help='舊的題庫檔；只輸出新增或內容有改的題目和卡片（追加匯入用）')
     a = ap.parse_args()
     files = find_files(a.roots)
     names = set(note_index(files))
@@ -415,6 +473,10 @@ def main():
         ne = sum(1 for q in items if q['qtype'] == 'essay' and q['points'])
         report.append(f'{fname}: {len(items)} 題（選擇 {nc}，有答案 {na}；非選有擬答 {ne}/{len(items)-nc}）')
         qs.extend(items)
+    mk = parse_mocks(files)
+    if mk:
+        report.append(f'輔仁模擬卷: {len(mk)} 題（有擬答 {sum(1 for q in mk if q["points"])}）')
+        qs.extend(mk)
     cards = []
     if TERMS in files:
         cards += parse_terms(files[TERMS])
@@ -423,7 +485,16 @@ def main():
             cards += parse_formula_cards(files[fname], subj)
     from collections import Counter
     report.append('卡片：' + str(Counter(c['type'] for c in cards)))
-    data = {'app': 'PSY_TEST', 'format': 2, 'version': datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),
+    partial = False
+    if a.since:
+        old = json.load(open(a.since, encoding='utf-8'))
+        sig = lambda x: json.dumps(x, ensure_ascii=False, sort_keys=True)
+        prev = {x['id']: sig(x) for x in old.get('questions', []) + old.get('cards', [])}
+        qs = [q for q in qs if prev.get(q['id']) != sig(q)]
+        cards = [c for c in cards if prev.get(c['id']) != sig(c)]
+        partial = True
+        report.append(f'只輸出新增或有改的：{len(qs)} 題、{len(cards)} 張卡')
+    data = {'app': 'PSY_TEST', 'format': 2, 'partial': partial, 'version': datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),
             'questions': qs, 'cards': cards}
     with open(a.out, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
