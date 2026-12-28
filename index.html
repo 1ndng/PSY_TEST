@@ -218,7 +218,7 @@ function texify(root=document){const els=root.querySelectorAll('.tex');if(!els.l
 const obs=n=>`obsidian://open?vault=${encodeURIComponent(CFG.vault||'Dng')}&file=${encodeURIComponent(n)}`;
 const noteLinks=it=>(it.notes||[]).length?`<div class="sect"><span class="lab">筆記</span><div>${it.notes.map(n=>`<a href="${obs(n)}">${esc(n)}</a>`).join('　')}</div></div>`:'';
 function pointsOf(md){ // 擬答拆成可勾選的要點
-  return String(md||'').split('\n').map(x=>x.trim()).filter(x=>x&&!/^\|?[-:| ]+$/.test(x)).map(x=>x.replace(/^([-*]|\d+[.)])\s+/,''));
+  return String(md||'').split('\n').map(x=>x.trim().replace(/^#+\s*/,'')).filter(x=>x&&!/^\|?[-:| ]+$/.test(x)).map(x=>x.replace(/^([-*]|\d+[.)])\s+/,''));
 }
 
 /* ---------- 頁面框架 ---------- */
@@ -353,12 +353,12 @@ function questionView(){
   }else{
     if(s.phase==='ask'){
       on('#reveal','click',()=>{s.mine=($('#mine')||{}).value||'';s.phase='check';render();});
-      body+=`<textarea id="mine" placeholder="先寫下要點，或在心裡講一遍（可以不寫）">${esc(s.mine||'')}</textarea><div class="bar"><button class="btn p" id="reveal">看擬答</button></div><p class="xs mut"><kbd>空白鍵 看擬答</kbd></p>`;
+      body+=`<textarea id="mine" placeholder="先寫下要點，或在心裡講一遍（可以不寫）">${esc(s.mine||'')}</textarea><div class="bar"><button class="btn p" id="reveal">${q.mine?'看我的答案':'看擬答'}</button></div><p class="xs mut"><kbd>空白鍵 ${q.mine?'看答案':'看擬答'}</kbd></p>`;
     }else{
       const pts=pointsOf(q.points);
       if(s.mine)body+=`<div class="sect"><span class="lab">我寫的</span><div style="white-space:pre-wrap">${esc(s.mine)}</div></div>`;
       if(pts.length){
-        body+=`<div class="sect"><span class="lab">擬答要點　勾你有寫到的</span>${pts.map((p,i)=>`<label class="chk"><input type="checkbox" data-pt="${i}" ${s.checks.has(i)?'checked':''}><span class="grow">${inl(p)}</span></label>`).join('')}</div>`;
+        body+=`<div class="sect"><span class="lab">${q.mine?'我的答案':'擬答要點'}　勾你有寫到的</span>${pts.map((p,i)=>`<label class="chk"><input type="checkbox" data-pt="${i}" ${s.checks.has(i)?'checked':''}><span class="grow">${inl(p)}</span></label>`).join('')}</div>`;
         on('[data-pt]','change',e=>{const i=+e.target.dataset.pt;e.target.checked?s.checks.add(i):s.checks.delete(i);const b=$('#ptn');if(b)b.textContent=`${s.checks.size} / ${pts.length}`;});
       }else body+=`<p class="mut">這題沒有擬答，請對照筆記自己評分。</p>`;
       body+=noteLinks(q);
@@ -562,7 +562,7 @@ function examRun(){
     if(q.qtype==='choice'){const os=q.options.length?q.options:['A','B','C','D'].map(k=>({k,t:''}));
       h+=os.map(o=>{let c=a===o.k?'sel':'';if(E.submitted){c=(q.answer||'').includes(o.k)?'right':a===o.k?'wrong':'';}return `<button class="opt ${c}" data-eo="${esc(q.id)}|${o.k}"><b>${o.k}</b><span>${inl(o.t)}</span></button>`;}).join('');
       if(E.submitted&&q.expl)h+=`<div class="md sm">${md(q.expl)}</div>`;}
-    else{h+=E.submitted?`<div class="sect"><span class="lab">我寫的</span><div style="white-space:pre-wrap">${esc(a||'（沒寫）')}</div></div><div class="sect"><span class="lab">擬答要點</span><div class="md">${md(q.points)||'<span class="mut">沒有擬答</span>'}</div></div>`:`<textarea data-et="${esc(q.id)}" placeholder="作答">${esc(a||'')}</textarea>`;}
+    else{h+=E.submitted?`<div class="sect"><span class="lab">我寫的</span><div style="white-space:pre-wrap">${esc(a||'（沒寫）')}</div></div><div class="sect"><span class="lab">${q.mine?'我的答案':'擬答要點'}</span><div class="md">${md(q.points)||'<span class="mut">沒有擬答</span>'}</div></div>`:`<textarea data-et="${esc(q.id)}" placeholder="作答">${esc(a||'')}</textarea>`;}
     if(E.submitted)h+=noteLinks(q);
     return h;}).join('')}
   <div class="bar" style="margin-top:24px">${E.submitted?'<button class="btn p" id="equit">回模擬考列表</button>':'<button class="btn" id="equit">放棄</button><button class="btn p" id="esub">交卷</button>'}</div>`;
