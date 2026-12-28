@@ -664,7 +664,7 @@ function vSet(){
   return `<h1>設定</h1>
   <h2>題庫</h2>
   <p class="sm">${nq} 題、${nc} 張卡${META.bankVersion?`，題庫版本 ${esc(META.bankVersion)}`:''}${my?`，其中我的題目 ${my} 題`:''}。</p>
-  <p><label class="btn">匯入題庫檔<input id="impBank" type="file" accept=".json" class="hide"></label>　<span class="sm mut">筆記更新後匯入新的檔案，作答紀錄會保留。</span></p>
+  <p><label class="btn">匯入題庫檔<input id="impBank" type="file" accept=".json" class="hide"></label>　<span class="sm mut">筆記更新後匯入新的檔案，作答紀錄會保留。「新增題」檔只會加進去，不會換掉原有題目。</span></p>
   <h2>每天的份量</h2>
   <div class="fl"><div><label>新題數</label><input type="number" data-num="newQ" value="${CFG.newQ}"></div><div><label>新卡數</label><input type="number" data-num="newC" value="${CFG.newC}"></div>
   <div><label>一段做幾個就休息</label><input type="number" data-num="session" value="${CFG.session}"></div><div><label>一段最多幾分鐘</label><input type="number" data-num="sessionMin" value="${CFG.sessionMin}"></div>
@@ -691,6 +691,13 @@ async function importBank(files){
     const [txt]=await readFiles(files);const d=JSON.parse(txt);
     if(!d||d.app!=='PSY_TEST'||!Array.isArray(d.questions))throw new Error('這不是 PSY_TEST 題庫檔');
     const items=[...d.questions.map(q=>Object.assign(q,{k:'q'})),...(d.cards||[]).map(c=>Object.assign(c,{k:'c'}))];
+    if(d.partial){
+      // 追加檔：只新增或更新，原有題目不動
+      const add=items.filter(x=>!ITEMS.has(x.id)).length;
+      await putMany('items',items);items.forEach(x=>ITEMS.set(x.id,x));
+      META.plan=null;
+      toast(`新增 ${add} 筆、更新 ${items.length-add} 筆`);go('today');render();return;
+    }
     // 換掉舊題庫內容（我的題目保留）
     const keep=[...ITEMS.values()].filter(x=>x.src==='MY');
     await clearStore('items');await putMany('items',keep.concat(items));
