@@ -363,6 +363,46 @@ def parse_mocks(files):
     return out
 
 
+def apply_mine(qs, files, mapfile, report):
+    """有自己答案的題目：points 換成自己的答案，不放 Claude 擬答。
+    對照檔格式：{題目 id: {"file": 擬答檔名, "heads": [### 標題, ...]}}"""
+    m = json.load(open(mapfile, encoding='utf-8'))
+    secs = {}
+    def sections(fname):
+        if fname not in secs:
+            out, cur = {}, None
+            for l in open(files[fname], encoding='utf-8').read().split('\n'):
+                if l.startswith('### ') or l.startswith('## ') or l.startswith('# '):
+                    cur = l[4:].strip() if l.startswith('### ') else None
+                    if cur:
+                        out[cur] = []
+                    continue
+                if cur:
+                    out[cur].append(l)
+            secs[fname] = {k: clean('\n'.join(v)) for k, v in out.items()}
+        return secs[fname]
+    by_id = {q['id']: q for q in qs}
+    done, empty = 0, []
+    for qid, spec in m.items():
+        q = by_id.get(qid)
+        if not q or spec['file'] not in files:
+            continue
+        sec = sections(spec['file'])
+        parts = []
+        for h in spec['heads']:
+            t = sec.get(h, '')
+            if t:
+                parts.append(f'**{h}**\n{t}' if len(spec['heads']) > 1 else t)
+        if not parts:
+            empty.append(f"{spec['file'][6:-6]} {'、'.join(spec['heads'])}")
+            continue
+        q['points'] = '\n'.join(parts)
+        q['expl'] = ''
+        q['mine'] = True
+        done += 1
+    report.append(f'換成我的答案：{done} 題' + (f'；擬答檔沒寫：{"；".join(empty)}' if empty else ''))
+
+
 def md_cell(c):
     return c.replace('<br>', '\n').strip()
 
@@ -453,6 +493,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('roots', nargs='+')
     ap.add_argument('-o', '--out', required=True)
+    ap.add_argument('--mine', help='我的答案對照檔（JSON）；有對到的題目只放自己的答案')
     ap.add_argument('--since', help='舊的題庫檔；只輸出新增或內容有改的題目和卡片（追加匯入用）')
     a = ap.parse_args()
     files = find_files(a.roots)
@@ -477,6 +518,8 @@ def main():
     if mk:
         report.append(f'輔仁模擬卷: {len(mk)} 題（有擬答 {sum(1 for q in mk if q["points"])}）')
         qs.extend(mk)
+    if a.mine:
+        apply_mine(qs, files, a.mine, report)
     cards = []
     if TERMS in files:
         cards += parse_terms(files[TERMS])
